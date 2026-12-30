@@ -4,6 +4,7 @@ import com.medipos.backend.dto.*;
 import com.medipos.backend.exception.ResourceNotFoundException;
 import com.medipos.backend.model.*;
 import com.medipos.backend.repository.*;
+import com.medipos.backend.security.TenantContext;
 import com.medipos.backend.service.MedicineService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Sort;
@@ -28,22 +29,21 @@ public class ReceivingAndInventoryController {
     private final BatchRepository batchRepository;
     private final InventoryMovementRepository movementRepository;
     private final MedicineService medicineService;
+    private final TenantContext tenantContext;
 
     public ReceivingAndInventoryController(
             MedicineRepository medicineRepository,
             BatchRepository batchRepository,
             InventoryMovementRepository movementRepository,
-            MedicineService medicineService) {
+            MedicineService medicineService,
+            TenantContext tenantContext) {
         this.medicineRepository = medicineRepository;
         this.batchRepository = batchRepository;
         this.movementRepository = movementRepository;
         this.medicineService = medicineService;
+        this.tenantContext = tenantContext;
     }
 
-    /**
-     * Barcode / OCR Smart Receiving:
-     * Matches existing medicine by barcode or name and increments stock, OR creates a new Medicine + Batch.
-     */
     @PostMapping("/receiving/scan")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','INVENTORY_MANAGER','PURCHASE_MANAGER','PHARMACIST')")
     @Transactional
@@ -55,14 +55,19 @@ public class ReceivingAndInventoryController {
                     "Cannot receive expired medicine (Expiry: " + req.getExpiryDate() + ")");
         }
 
+        Long pharmacyId = tenantContext.resolvePharmacyId(null);
         String normalizedBatch = req.getBatchNumber().trim().toUpperCase();
 
         Optional<Medicine> existingOpt = Optional.empty();
         if (req.getBarcode() != null && !req.getBarcode().isBlank()) {
-            existingOpt = medicineRepository.findByBarcode(req.getBarcode().trim());
+            existingOpt = pharmacyId != null
+                    ? medicineRepository.findByPharmacyIdAndBarcode(pharmacyId, req.getBarcode().trim())
+                    : medicineRepository.findByBarcode(req.getBarcode().trim());
         }
         if (existingOpt.isEmpty()) {
-            existingOpt = medicineRepository.findByNameIgnoreCase(req.getMedicineName().trim());
+            existingOpt = pharmacyId != null
+                    ? medicineRepository.findByPharmacyIdAndNameIgnoreCase(pharmacyId, req.getMedicineName().trim())
+                    : medicineRepository.findByNameIgnoreCase(req.getMedicineName().trim());
         }
 
         if (existingOpt.isPresent()) {
@@ -79,9 +84,9 @@ public class ReceivingAndInventoryController {
                 med.setPurchasePrice(req.getPurchasePrice());
             }
 
-            // Upsert batch-wise stock
             Batch batch = batchRepository.findByMedicineIdAndBatchNumberIgnoreCase(med.getId(), normalizedBatch)
                     .orElseGet(Batch::new);
+            batch.setPharmacy(med.getPharmacy());
             batch.setMedicine(med);
             batch.setSupplier(med.getSupplier());
             batch.setBatchNumber(normalizedBatch);
@@ -91,7 +96,6 @@ public class ReceivingAndInventoryController {
             batch.setMrp(req.getMrp());
             batchRepository.save(batch);
 
-            // Sync Medicine's active batch/expiry to earliest non-expired FEFO batch
             batchRepository.findByMedicineIdOrderByExpiryDateAsc(med.getId()).stream()
                     .filter(b -> b.getQuantity() > 0 && !b.getExpiryDate().isBefore(LocalDate.now()))
                     .findFirst()
@@ -103,6 +107,7 @@ public class ReceivingAndInventoryController {
             Medicine saved = medicineRepository.save(med);
 
             InventoryMovement log = new InventoryMovement();
+            log.setPharmacy(saved.getPharmacy());
             log.setMedicine(saved);
             log.setBatchNumber(normalizedBatch);
             log.setMovementType("STOCK_IN");
@@ -118,7 +123,6 @@ public class ReceivingAndInventoryController {
             ));
         }
 
-        // Create new Medicine SKU if not found
         MedicineRequest createReq = new MedicineRequest();
         createReq.setName(req.getMedicineName());
         createReq.setGenericName(req.getGenericName());
@@ -140,16 +144,13 @@ public class ReceivingAndInventoryController {
         createReq.setSupplierId(req.getSupplierId());
         createReq.setRackLocation(req.getRackLocation());
 
-        MedicineResponse created = medicineService.createMedicine(createReq);
+        MedicineResponse created = medicineService.createMedicineForPharmacy(createReq, pharmacyId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(
                 "New medicine SKU created and stocked via " + req.getSource(),
                 Map.of("action", "CREATED", "medicine", created)
         ));
     }
 
-    /**
-     * Parses raw OCR text from a medicine strip into structured fields.
-     */
     @PostMapping("/receiving/ocr-parse")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','INVENTORY_MANAGER','PURCHASE_MANAGER','PHARMACIST')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> parseOcrText(@RequestBody Map<String, String> body) {
@@ -189,9 +190,14 @@ public class ReceivingAndInventoryController {
 
     @GetMapping("/inventory/logs")
     public ResponseEntity<ApiResponse<List<InventoryMovementResponse>>> getInventoryLogs() {
-        List<InventoryMovementResponse> logs = movementRepository
-                .findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
-                .stream()
+        Long pharmacyId = tenantContext.isSuperAdmin()
+                ? tenantContext.getCurrentPharmacyId()
+                : tenantContext.resolvePharmacyId(null);
+        List<InventoryMovement> raw = pharmacyId != null
+                ? movementRepository.findByPharmacyIdOrderByCreatedAtDesc(pharmacyId)
+                : movementRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+
+        List<InventoryMovementResponse> logs = raw.stream()
                 .map(m -> {
                     InventoryMovementResponse res = new InventoryMovementResponse();
                     res.setId(m.getId());
@@ -214,8 +220,11 @@ public class ReceivingAndInventoryController {
     @Transactional
     public ResponseEntity<ApiResponse<MedicineResponse>> adjustStock(
             @Valid @RequestBody StockAdjustmentRequest req) {
-        Medicine med = medicineRepository.findById(req.getMedicineId())
+        Medicine med = medicineRepository.findByIdForUpdate(req.getMedicineId())
                 .orElseThrow(() -> new ResourceNotFoundException("Medicine not found with id: " + req.getMedicineId()));
+        if (med.getPharmacy() != null) {
+            tenantContext.assertPharmacyAccess(med.getPharmacy().getId());
+        }
 
         int nextStock = med.getStock() + req.getQtyDelta();
         if (nextStock < 0) {
@@ -225,7 +234,28 @@ public class ReceivingAndInventoryController {
         med.setStock(nextStock);
         medicineRepository.save(med);
 
+        // Keep batch stock synchronized when adjusting
+        List<Batch> batches = batchRepository.findByMedicineIdOrderByExpiryDateAscForUpdate(med.getId());
+        if (!batches.isEmpty()) {
+            if (req.getQtyDelta() > 0) {
+                Batch latest = batches.get(batches.size() - 1);
+                latest.setQuantity((latest.getQuantity() != null ? latest.getQuantity() : 0) + req.getQtyDelta());
+                batchRepository.save(latest);
+            } else {
+                int toSubtract = Math.abs(req.getQtyDelta());
+                for (Batch b : batches) {
+                    if (toSubtract <= 0) break;
+                    int avail = b.getQuantity() != null ? b.getQuantity() : 0;
+                    int take = Math.min(avail, toSubtract);
+                    b.setQuantity(avail - take);
+                    batchRepository.save(b);
+                    toSubtract -= take;
+                }
+            }
+        }
+
         InventoryMovement log = new InventoryMovement();
+        log.setPharmacy(med.getPharmacy());
         log.setMedicine(med);
         log.setBatchNumber(med.getBatchNumber());
         log.setMovementType(req.getType() != null ? req.getType() : "ADJUSTMENT");

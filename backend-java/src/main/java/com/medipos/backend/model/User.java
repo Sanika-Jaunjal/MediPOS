@@ -26,6 +26,10 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -51,6 +55,9 @@ public class User {
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
 }

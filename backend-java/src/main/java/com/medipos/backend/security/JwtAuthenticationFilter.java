@@ -8,7 +8,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -44,13 +43,31 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String role = claims.get("role", String.class);
 
             if (email != null && role != null) {
+                Long userId = extractLong(claims.get("userId"));
+                Long pharmacyId = extractLong(claims.get("pharmacyId"));
+                String pharmacyCode = claims.get("pharmacyCode", String.class);
+                String userType = claims.get("userType", String.class);
+                if (userType == null) {
+                    userType = "CUSTOMER".equalsIgnoreCase(role) ? "CUSTOMER" : "STAFF";
+                }
+
                 var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()));
                 var authentication = new UsernamePasswordAuthenticationToken(email, null, authorities);
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                authentication.setDetails(new AuthenticatedUser(userId, email, role, pharmacyId, pharmacyCode, userType));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private Long extractLong(Object val) {
+        if (val == null) return null;
+        if (val instanceof Number n) return n.longValue();
+        try {
+            return Long.parseLong(val.toString());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 }

@@ -8,6 +8,7 @@ import {
   Pill,
   ReceiptIndianRupee,
   ScanLine,
+  ShoppingBag,
   Truck,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { to: '/smart-receiving', label: 'Smart Stock Receiving', icon: ScanLine, tag: 'OCR' },
   { to: '/inventory', label: 'Inventory Management', icon: Boxes },
   { to: '/billing', label: 'Sales & Billing', icon: ReceiptIndianRupee },
+  { to: '/quickmed-orders', label: 'QuickMed Orders', icon: ShoppingBag, tag: 'LIVE' },
   { to: '/suppliers', label: 'Supplier Management', icon: Truck },
   { to: '/ai-insights', label: 'AI Alerts & Insights', icon: BrainCircuit, showAlerts: true },
 ];

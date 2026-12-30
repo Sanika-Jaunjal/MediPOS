@@ -6,12 +6,19 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "batches")
+@Table(name = "batches", indexes = {
+    @Index(name = "idx_batch_pharmacy", columnList = "pharmacy_id"),
+    @Index(name = "idx_batch_med_expiry", columnList = "medicine_id, expiry_date")
+})
 public class Batch {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "medicine_id", nullable = false)
@@ -46,6 +53,9 @@ public class Batch {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
 
     public Medicine getMedicine() { return medicine; }
     public void setMedicine(Medicine medicine) { this.medicine = medicine; }

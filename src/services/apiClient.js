@@ -69,6 +69,12 @@ export const backendApi = {
   getInvoices: () => apiClient.get('/billing/invoices'),
   createInvoice: (payload) => apiClient.post('/billing/invoices', payload),
 
+  // Lend / Borrow (Udhar Ledger)
+  getUdharRecords: () => apiClient.get('/udhar'),
+  createUdharRecord: (payload) => apiClient.post('/udhar', payload),
+  recordUdharPayment: (id, payload) => apiClient.post(`/udhar/${id}/pay`, payload),
+  deleteUdharRecord: (id) => apiClient.delete(`/udhar/${id}`),
+
   // Suppliers
   getSuppliers: () => apiClient.get('/suppliers'),
   createSupplier: (payload) => apiClient.post('/suppliers', payload),
@@ -84,4 +90,14 @@ export const backendApi = {
   // Dashboard & AI Insights
   getDashboardSummary: () => apiClient.get('/dashboard/summary'),
   getAiInsights: () => apiClient.get('/ai/insights'),
+
+  // QuickMed Online Orders & Prescription Verification (Phase 6)
+  getQuickMedOrders: (params) => apiClient.get('/pharmacy/orders', { params }),
+  getQuickMedOrderTimeline: (id) => apiClient.get(`/pharmacy/orders/${id}/timeline`),
+  updateQuickMedOrderStatus: (id, payload) => apiClient.patch(`/pharmacy/orders/${id}/status`, payload),
+  getQuickMedPrescriptions: (params) => apiClient.get('/pharmacy/prescriptions', { params }),
+  verifyQuickMedPrescription: (id, payload) => apiClient.patch(`/pharmacy/prescriptions/${id}/verify`, payload),
+  getDeliveryPartners: () => apiClient.get('/pharmacy/delivery-partners'),
+  assignDeliveryPartner: (orderId, partnerId) =>
+    apiClient.post(`/pharmacy/orders/${orderId}/assign-delivery`, partnerId ? { partnerId } : {}),
 };

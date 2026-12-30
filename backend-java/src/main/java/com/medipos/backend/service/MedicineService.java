@@ -9,6 +9,8 @@ public interface MedicineService {
 
     MedicineResponse createMedicine(MedicineRequest request);
 
+    MedicineResponse createMedicineForPharmacy(MedicineRequest request, Long pharmacyId);
+
     List<MedicineResponse> getAllMedicines();
 
     MedicineResponse getMedicineById(Long id);

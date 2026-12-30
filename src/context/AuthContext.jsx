@@ -13,7 +13,7 @@ export const ROLES = [
     initials: 'VR',
     badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     defaultRoute: '/',
-    allowedRoutes: ['/', '/medicines', '/smart-receiving', '/inventory', '/billing', '/suppliers', '/ai-insights'],
+    allowedRoutes: ['/', '/medicines', '/smart-receiving', '/inventory', '/billing', '/quickmed-orders', '/suppliers', '/ai-insights'],
   },
   {
     id: 'ADMIN',
@@ -25,7 +25,7 @@ export const ROLES = [
     initials: 'AN',
     badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
     defaultRoute: '/',
-    allowedRoutes: ['/', '/medicines', '/smart-receiving', '/inventory', '/billing', '/suppliers', '/ai-insights'],
+    allowedRoutes: ['/', '/medicines', '/smart-receiving', '/inventory', '/billing', '/quickmed-orders', '/suppliers', '/ai-insights'],
   },
   {
     id: 'PHARMACIST',
@@ -37,7 +37,7 @@ export const ROLES = [
     initials: 'MI',
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     defaultRoute: '/medicines',
-    allowedRoutes: ['/', '/medicines', '/inventory', '/billing', '/ai-insights'],
+    allowedRoutes: ['/', '/medicines', '/inventory', '/billing', '/quickmed-orders', '/ai-insights'],
   },
   {
     id: 'CASHIER',
@@ -49,7 +49,7 @@ export const ROLES = [
     initials: 'RD',
     badgeClass: 'bg-cyan-100 text-cyan-800 border-cyan-200',
     defaultRoute: '/billing',
-    allowedRoutes: ['/', '/billing', '/medicines'],
+    allowedRoutes: ['/', '/billing', '/quickmed-orders', '/medicines'],
   },
   {
     id: 'INVENTORY_MANAGER',

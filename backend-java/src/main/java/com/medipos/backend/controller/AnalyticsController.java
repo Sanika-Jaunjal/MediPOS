@@ -7,10 +7,12 @@ import com.medipos.backend.dto.MedicineResponse;
 import com.medipos.backend.model.Invoice;
 import com.medipos.backend.model.InvoiceItem;
 import com.medipos.backend.model.Medicine;
+import com.medipos.backend.model.PurchaseOrder;
 import com.medipos.backend.repository.InvoiceRepository;
 import com.medipos.backend.repository.MedicineRepository;
 import com.medipos.backend.repository.PurchaseOrderRepository;
 import com.medipos.backend.repository.SupplierRepository;
+import com.medipos.backend.security.TenantContext;
 import com.medipos.backend.service.MedicineService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,26 +37,37 @@ public class AnalyticsController {
     private final SupplierRepository supplierRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final MedicineService medicineService;
+    private final TenantContext tenantContext;
 
     public AnalyticsController(
             MedicineRepository medicineRepository,
             InvoiceRepository invoiceRepository,
             SupplierRepository supplierRepository,
             PurchaseOrderRepository purchaseOrderRepository,
-            MedicineService medicineService) {
+            MedicineService medicineService,
+            TenantContext tenantContext) {
         this.medicineRepository = medicineRepository;
         this.invoiceRepository = invoiceRepository;
         this.supplierRepository = supplierRepository;
         this.purchaseOrderRepository = purchaseOrderRepository;
         this.medicineService = medicineService;
+        this.tenantContext = tenantContext;
     }
 
     @GetMapping("/dashboard/summary")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<DashboardSummaryResponse>> getDashboardSummary() {
+        Long pharmacyId = tenantContext.isSuperAdmin()
+                ? tenantContext.getCurrentPharmacyId()
+                : tenantContext.resolvePharmacyId(null);
+
         List<MedicineResponse> medicines = medicineService.getAllMedicines();
-        List<Medicine> rawMedicines = medicineRepository.findAll();
-        List<Invoice> invoices = invoiceRepository.findAllByOrderByDateDesc();
+        List<Medicine> rawMedicines = pharmacyId != null
+                ? medicineRepository.findByPharmacyIdOrderByUpdatedAtDesc(pharmacyId)
+                : medicineRepository.findAll();
+        List<Invoice> invoices = pharmacyId != null
+                ? invoiceRepository.findByPharmacyIdOrderByDateDesc(pharmacyId)
+                : invoiceRepository.findAllByOrderByDateDesc();
 
         Map<Long, BigDecimal> purchasePriceById = new HashMap<>();
         for (Medicine m : rawMedicines) {
@@ -83,7 +96,6 @@ public class AnalyticsController {
         long expiringSoonCount = 0;
         long expiredCount = 0;
         List<MedicineResponse> urgentWatchlist = new ArrayList<>();
-
         Map<String, Integer> categoryTotals = new LinkedHashMap<>();
 
         for (MedicineResponse m : medicines) {
@@ -116,7 +128,6 @@ public class AnalyticsController {
                 })
                 .toList();
 
-        // Build real 7-day sales & profit series from MySQL invoices
         List<Map<String, Object>> weeklySeries = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
             LocalDate day = today.minusDays(i);
@@ -154,9 +165,15 @@ public class AnalyticsController {
             weeklySeries.add(point);
         }
 
-        long openPos = purchaseOrderRepository.findAll().stream()
+        List<PurchaseOrder> pos = pharmacyId != null
+                ? purchaseOrderRepository.findByPharmacyIdOrderByCreatedAtDesc(pharmacyId)
+                : purchaseOrderRepository.findAll();
+        long openPos = pos.stream()
                 .filter(po -> !"Delivered".equalsIgnoreCase(po.getStatus()))
                 .count();
+        long supplierCount = pharmacyId != null
+                ? supplierRepository.countByPharmacyId(pharmacyId)
+                : supplierRepository.count();
 
         DashboardSummaryResponse res = new DashboardSummaryResponse();
         res.setTotalRevenue(totalRevenue);
@@ -168,7 +185,7 @@ public class AnalyticsController {
         res.setExpiringSoonCount(expiringSoonCount);
         res.setExpiredCount(expiredCount);
         res.setTotalAlerts(lowStockCount + expiringSoonCount + expiredCount);
-        res.setSupplierCount(supplierRepository.count());
+        res.setSupplierCount(supplierCount);
         res.setOpenPurchaseOrders(openPos);
         res.setWeeklySalesSeries(weeklySeries);
         res.setCategoryStock(categoryStock);
@@ -181,8 +198,14 @@ public class AnalyticsController {
     @GetMapping("/ai/insights")
     @Transactional(readOnly = true)
     public ResponseEntity<ApiResponse<AiInsightsResponse>> getAiInsights() {
+        Long pharmacyId = tenantContext.isSuperAdmin()
+                ? tenantContext.getCurrentPharmacyId()
+                : tenantContext.resolvePharmacyId(null);
+
         List<MedicineResponse> medicines = medicineService.getAllMedicines();
-        List<Invoice> invoices = invoiceRepository.findAllByOrderByDateDesc();
+        List<Invoice> invoices = pharmacyId != null
+                ? invoiceRepository.findByPharmacyIdOrderByDateDesc(pharmacyId)
+                : invoiceRepository.findAllByOrderByDateDesc();
 
         LocalDate today = LocalDate.now();
         BigDecimal expiryRiskValue = BigDecimal.ZERO;
@@ -227,7 +250,6 @@ public class AnalyticsController {
             }
         }
 
-        // Compute monthly actual revenue from MySQL invoices & project next 2 months using moving average
         YearMonth currentMonth = YearMonth.now();
         List<Map<String, Object>> forecastSeries = new ArrayList<>();
         List<BigDecimal> historicalValues = new ArrayList<>();

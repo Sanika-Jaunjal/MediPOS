@@ -6,14 +6,22 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "purchase_orders")
+@Table(name = "purchase_orders", indexes = {
+    @Index(name = "idx_po_pharmacy", columnList = "pharmacy_id")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_po_pharmacy_number", columnNames = {"pharmacy_id", "po_number"})
+})
 public class PurchaseOrder {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "po_number", nullable = false, unique = true, length = 40)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
+
+    @Column(name = "po_number", nullable = false, length = 40)
     private String poNumber;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -48,6 +56,9 @@ public class PurchaseOrder {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
 
     public String getPoNumber() { return poNumber; }
     public void setPoNumber(String poNumber) { this.poNumber = poNumber; }

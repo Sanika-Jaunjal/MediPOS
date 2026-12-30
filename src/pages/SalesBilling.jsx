@@ -1,7 +1,10 @@
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Camera,
   CheckCircle2,
   CreditCard,
+  HandCoins,
   History,
   Minus,
   Plus,
@@ -27,10 +30,18 @@ import {
 } from '../utils/formatters';
 
 export default function SalesBilling() {
-  const { medicines, invoices, createInvoice } = usePharmacy();
+  const {
+    medicines,
+    invoices,
+    udharRecords,
+    createInvoice,
+    addUdharRecord,
+    payUdharRecord,
+    deleteUdharRecord,
+  } = usePharmacy();
   const { notify } = useNotification();
 
-  const [tab, setTab] = useState('pos'); // pos | history
+  const [tab, setTab] = useState('pos'); // pos | history | udhar
   const [query, setQuery] = useState('');
   const [cart, setCart] = useState([]);
   const [customerName, setCustomerName] = useState('');
@@ -41,6 +52,21 @@ export default function SalesBilling() {
   const [activeInvoice, setActiveInvoice] = useState(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState('');
+
+  // Udhar / Lend & Borrow state
+  const [udharFilter, setUdharFilter] = useState('ALL'); // ALL | LEND | BORROW | PENDING | SETTLED
+  const [isUdharModalOpen, setIsUdharModalOpen] = useState(false);
+  const [udharForm, setUdharForm] = useState({
+    partyName: '',
+    partyPhone: '',
+    type: 'LEND',
+    totalAmount: '',
+    dueDate: '',
+    notes: '',
+  });
+  const [payingRecord, setPayingRecord] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payNotes, setPayNotes] = useState('');
 
   const searchableMedicines = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -143,6 +169,14 @@ export default function SalesBilling() {
       notify({ title: 'Empty Cart', message: 'Add at least one medicine to generate a bill.', type: 'warning' });
       return;
     }
+    if (paymentMode === 'Udhar' && !customerName.trim()) {
+      notify({
+        title: 'Patient Name Required',
+        message: 'Enter Patient / Customer Name to record an Udhar (Credit) bill.',
+        type: 'warning',
+      });
+      return;
+    }
 
     try {
       const inv = await createInvoice({
@@ -200,6 +234,18 @@ export default function SalesBilling() {
           >
             <History className="h-4 w-4" />
             Invoice History ({invoices.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('udhar')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+              tab === 'udhar'
+                ? 'bg-[#0b1739] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <HandCoins className="h-4 w-4" />
+            Udhar / Lend &amp; Borrow ({udharRecords.filter((u) => u.status !== 'SETTLED').length})
           </button>
         </div>
 
@@ -439,6 +485,7 @@ export default function SalesBilling() {
                     <option value="UPI">UPI / GPay / PhonePe</option>
                     <option value="Cash">Cash</option>
                     <option value="Card">Debit / Credit Card</option>
+                    <option value="Udhar">Udhar (Credit / Pay Later)</option>
                   </select>
                 </div>
               </div>
@@ -475,7 +522,7 @@ export default function SalesBilling() {
             </div>
           </form>
         </div>
-      ) : (
+      ) : tab === 'history' ? (
         /* Invoice History */
         <div className="overflow-hidden rounded-2xl bg-white border border-slate-200/80 shadow-xs">
           <div className="overflow-x-auto">
@@ -526,7 +573,421 @@ export default function SalesBilling() {
             </table>
           </div>
         </div>
+      ) : (
+        /* Udhar / Lend & Borrow Ledger */
+        (() => {
+          const totalLentPending = udharRecords
+            .filter((r) => r.type === 'LEND' && r.status !== 'SETTLED')
+            .reduce((sum, r) => sum + Number(r.remainingAmount || 0), 0);
+          const totalBorrowedPending = udharRecords
+            .filter((r) => r.type === 'BORROW' && r.status !== 'SETTLED')
+            .reduce((sum, r) => sum + Number(r.remainingAmount || 0), 0);
+          const pendingCount = udharRecords.filter((r) => r.status !== 'SETTLED').length;
+          const settledCount = udharRecords.filter((r) => r.status === 'SETTLED').length;
+
+          const filteredUdhar = udharRecords.filter((r) => {
+            if (udharFilter === 'LEND') return r.type === 'LEND';
+            if (udharFilter === 'BORROW') return r.type === 'BORROW';
+            if (udharFilter === 'PENDING') return r.status !== 'SETTLED';
+            if (udharFilter === 'SETTLED') return r.status === 'SETTLED';
+            return true;
+          });
+
+          return (
+            <div className="space-y-5">
+              {/* Summary Cards */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500">To Receive (Lend / Udhar Given)</p>
+                  <p className="mt-1 text-xl font-extrabold text-emerald-700">
+                    {formatINR(totalLentPending)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500">To Pay (Borrow / Udhar Taken)</p>
+                  <p className="mt-1 text-xl font-extrabold text-rose-600">
+                    {formatINR(totalBorrowedPending)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500">Pending Accounts</p>
+                  <p className="mt-1 text-xl font-extrabold text-[#0b1739]">{pendingCount}</p>
+                </div>
+                <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500">Settled Accounts</p>
+                  <p className="mt-1 text-xl font-extrabold text-blue-700">{settledCount}</p>
+                </div>
+              </div>
+
+              {/* Filter & Add Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-3 border border-slate-200/80 shadow-xs">
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'ALL', label: 'All' },
+                    { id: 'LEND', label: 'Lend (Receivable)' },
+                    { id: 'BORROW', label: 'Borrow (Payable)' },
+                    { id: 'PENDING', label: 'Pending' },
+                    { id: 'SETTLED', label: 'Settled' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setUdharFilter(f.id)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        udharFilter === f.id
+                          ? 'bg-[#0b1739] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUdharForm({
+                      partyName: '',
+                      partyPhone: '',
+                      type: 'LEND',
+                      totalAmount: '',
+                      dueDate: '',
+                      notes: '',
+                    });
+                    setIsUdharModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0b1739] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1a326d]"
+                >
+                  <Plus className="h-4 w-4" />
+                  New Lend / Borrow
+                </button>
+              </div>
+
+              {/* Ledger Table */}
+              <div className="overflow-hidden rounded-2xl bg-white border border-slate-200/80 shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Party / Customer</th>
+                        <th className="px-4 py-3 font-semibold">Type</th>
+                        <th className="px-4 py-3 font-semibold">Invoice / Notes</th>
+                        <th className="px-4 py-3 font-semibold">Due Date</th>
+                        <th className="px-4 py-3 font-semibold text-right">Total</th>
+                        <th className="px-4 py-3 font-semibold text-right">Paid</th>
+                        <th className="px-4 py-3 font-semibold text-right">Balance</th>
+                        <th className="px-4 py-3 font-semibold">Status</th>
+                        <th className="px-4 py-3 font-semibold text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredUdhar.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="px-4 py-10 text-center text-xs text-slate-400">
+                            No Udhar / Lend &amp; Borrow records found.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredUdhar.map((rec) => (
+                          <tr key={rec.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-[#0b1739]">{rec.partyName}</p>
+                              <p className="text-[11px] text-slate-400">{rec.partyPhone || '—'}</p>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  rec.type === 'LEND'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {rec.type === 'LEND' ? (
+                                  <ArrowUpRight className="h-3 w-3" />
+                                ) : (
+                                  <ArrowDownLeft className="h-3 w-3" />
+                                )}
+                                {rec.type === 'LEND' ? 'LEND (Give)' : 'BORROW (Take)'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-xs text-slate-600">
+                              {rec.invoiceNumber && (
+                                <span className="font-mono font-semibold text-blue-700 mr-1.5">
+                                  {rec.invoiceNumber}
+                                </span>
+                              )}
+                              {rec.notes || '—'}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-slate-600">
+                              {rec.dueDate ? formatDate(rec.dueDate) : '—'}
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold text-slate-700">
+                              {formatINR(rec.totalAmount)}
+                            </td>
+                            <td className="px-4 py-3 text-right text-emerald-700 font-semibold">
+                              {formatINR(rec.paidAmount)}
+                            </td>
+                            <td className="px-4 py-3 text-right font-bold text-[#0b1739]">
+                              {formatINR(rec.remainingAmount)}
+                            </td>
+                            <td className="px-4 py-3">
+                              <Badge
+                                variant={
+                                  rec.status === 'SETTLED'
+                                    ? 'success'
+                                    : rec.status === 'PARTIAL'
+                                    ? 'amber'
+                                    : 'danger'
+                                }
+                              >
+                                {rec.status}
+                              </Badge>
+                            </td>
+                            <td className="px-4 py-3 text-right space-x-1.5">
+                              {rec.status !== 'SETTLED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPayingRecord(rec);
+                                    setPayAmount(String(rec.remainingAmount));
+                                    setPayNotes('');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  Record Pay
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await deleteUdharRecord(rec.id);
+                                    notify({
+                                      title: 'Record Deleted',
+                                      message: `Removed Udhar entry for ${rec.partyName}.`,
+                                      type: 'warning',
+                                    });
+                                  } catch (err) {
+                                    notify({
+                                      title: 'Delete Failed',
+                                      message: err.message || 'Only Admin can delete Udhar records.',
+                                      type: 'error',
+                                    });
+                                  }
+                                }}
+                                className="inline-flex items-center rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                                title="Delete record"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()
       )}
+
+      {/* New Lend / Borrow Modal */}
+      <Modal
+        isOpen={isUdharModalOpen}
+        onClose={() => setIsUdharModalOpen(false)}
+        title="New Udhar (Lend / Borrow) Entry"
+        subtitle="Saved directly to MySQL udhar_records table"
+        maxWidth="max-w-md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await addUdharRecord({
+                ...udharForm,
+                totalAmount: Number(udharForm.totalAmount),
+              });
+              notify({
+                title: 'Udhar Recorded',
+                message: `${udharForm.type === 'LEND' ? 'Lent' : 'Borrowed'} ${formatINR(udharForm.totalAmount)} (${udharForm.partyName}) saved to database.`,
+                type: 'success',
+              });
+              setIsUdharModalOpen(false);
+            } catch (err) {
+              notify({
+                title: 'Save Failed',
+                message: err.message || 'Could not save Udhar record.',
+                type: 'error',
+              });
+            }
+          }}
+          className="space-y-3.5"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Type *</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setUdharForm({ ...udharForm, type: 'LEND' })}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                  udharForm.type === 'LEND'
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 text-slate-600'
+                }`}
+              >
+                LEND (Udhar Given)
+              </button>
+              <button
+                type="button"
+                onClick={() => setUdharForm({ ...udharForm, type: 'BORROW' })}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                  udharForm.type === 'BORROW'
+                    ? 'border-rose-500 bg-rose-50 text-rose-800'
+                    : 'border-slate-200 text-slate-600'
+                }`}
+              >
+                BORROW (Udhar Taken)
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Customer / Pharmacy Name *
+            </label>
+            <input
+              required
+              type="text"
+              value={udharForm.partyName}
+              onChange={(e) => setUdharForm({ ...udharForm, partyName: e.target.value })}
+              placeholder="e.g. Ramesh Kumar or City Medicos"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+              <input
+                type="tel"
+                value={udharForm.partyPhone}
+                onChange={(e) => setUdharForm({ ...udharForm, partyPhone: e.target.value })}
+                placeholder="+91 ..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Amount (₹) *</label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="1"
+                value={udharForm.totalAmount}
+                onChange={(e) => setUdharForm({ ...udharForm, totalAmount: e.target.value })}
+                placeholder="e.g. 500"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+            <input
+              type="date"
+              value={udharForm.dueDate}
+              onChange={(e) => setUdharForm({ ...udharForm, dueDate: e.target.value })}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+            <input
+              type="text"
+              value={udharForm.notes}
+              onChange={(e) => setUdharForm({ ...udharForm, notes: e.target.value })}
+              placeholder="Reason / medicine details"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-[#0b1739] py-2.5 text-sm font-bold text-white hover:bg-[#1a326d]"
+          >
+            Save Udhar Entry
+          </button>
+        </form>
+      </Modal>
+
+      {/* Record Payment Modal */}
+      <Modal
+        isOpen={Boolean(payingRecord)}
+        onClose={() => setPayingRecord(null)}
+        title="Record Udhar Payment"
+        subtitle={payingRecord ? `${payingRecord.partyName} — Balance: ${formatINR(payingRecord.remainingAmount)}` : ''}
+        maxWidth="max-w-sm"
+      >
+        {payingRecord && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await payUdharRecord(payingRecord.id, Number(payAmount), payNotes);
+                notify({
+                  title: 'Payment Recorded',
+                  message: `Updated ${payingRecord.partyName} with payment of ${formatINR(payAmount)}.`,
+                  type: 'success',
+                });
+                setPayingRecord(null);
+              } catch (err) {
+                notify({
+                  title: 'Payment Failed',
+                  message: err.message || 'Could not record payment.',
+                  type: 'error',
+                });
+              }
+            }}
+            className="space-y-3.5"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Payment Amount (₹) *
+              </label>
+              <input
+                required
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={payingRecord.remainingAmount}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+              <input
+                type="text"
+                value={payNotes}
+                onChange={(e) => setPayNotes(e.target.value)}
+                placeholder="Cash / UPI settlement note"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-bold text-white hover:bg-emerald-700"
+            >
+              Confirm Payment
+            </button>
+          </form>
+        )}
+      </Modal>
 
       {/* Printable GST Tax Invoice Modal */}
       <Modal

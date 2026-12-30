@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface InventoryMovementRepository extends JpaRepository<InventoryMovement, Long> {
     List<InventoryMovement> findByMedicineIdOrderByCreatedAtDesc(Long medicineId);
+    List<InventoryMovement> findByPharmacyIdOrderByCreatedAtDesc(Long pharmacyId);
+    List<InventoryMovement> findByPharmacyIdIsNull();
 }

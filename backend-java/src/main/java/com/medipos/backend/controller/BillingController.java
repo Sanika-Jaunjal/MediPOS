@@ -8,10 +8,15 @@ import com.medipos.backend.model.InventoryMovement;
 import com.medipos.backend.model.Invoice;
 import com.medipos.backend.model.InvoiceItem;
 import com.medipos.backend.model.Medicine;
+import com.medipos.backend.model.Pharmacy;
+import com.medipos.backend.model.UdharRecord;
 import com.medipos.backend.repository.BatchRepository;
 import com.medipos.backend.repository.InventoryMovementRepository;
 import com.medipos.backend.repository.InvoiceRepository;
 import com.medipos.backend.repository.MedicineRepository;
+import com.medipos.backend.repository.PharmacyRepository;
+import com.medipos.backend.repository.UdharRecordRepository;
+import com.medipos.backend.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,33 +38,54 @@ public class BillingController {
     private final MedicineRepository medicineRepository;
     private final BatchRepository batchRepository;
     private final InventoryMovementRepository movementRepository;
+    private final UdharRecordRepository udharRepository;
+    private final PharmacyRepository pharmacyRepository;
+    private final TenantContext tenantContext;
 
     public BillingController(
             InvoiceRepository invoiceRepository,
             MedicineRepository medicineRepository,
             BatchRepository batchRepository,
-            InventoryMovementRepository movementRepository) {
+            InventoryMovementRepository movementRepository,
+            UdharRecordRepository udharRepository,
+            PharmacyRepository pharmacyRepository,
+            TenantContext tenantContext) {
         this.invoiceRepository = invoiceRepository;
         this.medicineRepository = medicineRepository;
         this.batchRepository = batchRepository;
         this.movementRepository = movementRepository;
+        this.udharRepository = udharRepository;
+        this.pharmacyRepository = pharmacyRepository;
+        this.tenantContext = tenantContext;
     }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<Invoice>>> getAllInvoices() {
-        return ResponseEntity.ok(ApiResponse.ok("Invoices fetched", invoiceRepository.findAllByOrderByDateDesc()));
+        Long pharmacyId = tenantContext.isSuperAdmin()
+                ? tenantContext.getCurrentPharmacyId()
+                : tenantContext.resolvePharmacyId(null);
+        List<Invoice> list = pharmacyId != null
+                ? invoiceRepository.findByPharmacyIdOrderByDateDesc(pharmacyId)
+                : invoiceRepository.findAllByOrderByDateDesc();
+        return ResponseEntity.ok(ApiResponse.ok("Invoices fetched", list));
     }
 
-    /**
-     * Generates a GST Invoice and atomically deducts sold quantities from MySQL inventory.
-     */
     @PostMapping
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','CASHIER','PHARMACIST')")
     @Transactional
     public ResponseEntity<ApiResponse<Invoice>> createInvoice(@Valid @RequestBody InvoiceRequest req) {
+        Long pharmacyId = tenantContext.resolvePharmacyId(null);
+        Pharmacy pharmacy = pharmacyId != null
+                ? pharmacyRepository.findById(pharmacyId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Pharmacy not found with id: " + pharmacyId))
+                : pharmacyRepository.findAll().stream().findFirst().orElse(null);
+
         Invoice invoice = new Invoice();
-        long nextNum = 1001 + invoiceRepository.count();
-        invoice.setInvoiceNumber("INV-2026-" + nextNum);
+        invoice.setPharmacy(pharmacy);
+        invoice.setOrderSource("POS");
+        long nextNum = 1001 + (pharmacy != null ? invoiceRepository.countByPharmacyId(pharmacy.getId()) : invoiceRepository.count());
+        String codePrefix = pharmacy != null ? pharmacy.getPharmacyCode() + "-" : "";
+        invoice.setInvoiceNumber("INV-" + codePrefix + LocalDate.now().getYear() + "-" + nextNum);
         invoice.setDate(LocalDateTime.now());
         invoice.setCustomerName(req.getCustomerName() != null && !req.getCustomerName().isBlank()
                 ? req.getCustomerName().trim() : "Walk-in Customer");
@@ -67,15 +93,19 @@ public class BillingController {
                 ? req.getCustomerPhone().trim() : "—");
         invoice.setDoctorName(req.getDoctorName() != null && !req.getDoctorName().isBlank()
                 ? req.getDoctorName().trim() : "Walk-in OTC");
-        invoice.setPaymentMode(req.getPaymentMode() != null && !req.getPaymentMode().isBlank()
-                ? req.getPaymentMode().trim() : "UPI");
+        String resolvedPaymentMode = req.getPaymentMode() != null && !req.getPaymentMode().isBlank()
+                ? req.getPaymentMode().trim() : "UPI";
+        if ("Udhar".equalsIgnoreCase(resolvedPaymentMode)
+                && (req.getCustomerName() == null || req.getCustomerName().isBlank())) {
+            throw new IllegalArgumentException("Customer / Patient Name is required for Udhar (Credit) billing");
+        }
+        invoice.setPaymentMode(resolvedPaymentMode);
 
         BigDecimal discountPct = req.getDiscountPercent() != null ? req.getDiscountPercent() : BigDecimal.ZERO;
         invoice.setDiscountPercent(discountPct);
 
         BigDecimal grossTotal = BigDecimal.ZERO;
         BigDecimal totalGst = BigDecimal.ZERO;
-
         LocalDate today = LocalDate.now();
 
         for (InvoiceRequest.CartItemRequest cartItem : req.getItems()) {
@@ -83,10 +113,14 @@ public class BillingController {
                 throw new IllegalArgumentException("Quantity must be greater than 0");
             }
 
-            Medicine med = medicineRepository.findById(cartItem.getMedicineId())
+            Medicine med = medicineRepository.findByIdForUpdate(cartItem.getMedicineId())
                     .orElseThrow(() -> new ResourceNotFoundException("Medicine not found with id: " + cartItem.getMedicineId()));
 
-            List<Batch> allBatches = batchRepository.findByMedicineIdOrderByExpiryDateAsc(med.getId());
+            if (med.getPharmacy() != null) {
+                tenantContext.assertPharmacyAccess(med.getPharmacy().getId());
+            }
+
+            List<Batch> allBatches = batchRepository.findByMedicineIdOrderByExpiryDateAscForUpdate(med.getId());
             List<Batch> activeBatches = allBatches.stream()
                     .filter(b -> b.getQuantity() != null && b.getQuantity() > 0 && !b.getExpiryDate().isBefore(today))
                     .toList();
@@ -106,7 +140,6 @@ public class BillingController {
                             "Insufficient non-expired stock for " + med.getName() + " (Available: " + nonExpiredAvailable + ")");
                 }
 
-                // FEFO (First Expired, First Out) deduction across active batches
                 int remainingToDeduct = cartItem.getQty();
                 billedBatchNumber = activeBatches.get(0).getBatchNumber();
 
@@ -118,6 +151,7 @@ public class BillingController {
                     remainingToDeduct -= take;
 
                     InventoryMovement movement = new InventoryMovement();
+                    movement.setPharmacy(med.getPharmacy());
                     movement.setMedicine(med);
                     movement.setBatchNumber(batch.getBatchNumber());
                     movement.setMovementType("SALE");
@@ -127,7 +161,6 @@ public class BillingController {
                     movementRepository.save(movement);
                 }
 
-                // Sync Medicine active batch/expiry to next earliest non-expired batch with stock
                 activeBatches.stream()
                         .filter(b -> b.getQuantity() > 0)
                         .findFirst()
@@ -136,7 +169,6 @@ public class BillingController {
                             med.setExpiryDate(nextFefo.getExpiryDate());
                         });
             } else {
-                // Legacy medicine without batch rows
                 if (med.getExpiryDate() != null && med.getExpiryDate().isBefore(today)) {
                     throw new IllegalArgumentException(
                             med.getName() + " (Batch " + med.getBatchNumber() + ") is expired and cannot be sold");
@@ -147,6 +179,7 @@ public class BillingController {
                 }
 
                 InventoryMovement movement = new InventoryMovement();
+                movement.setPharmacy(med.getPharmacy());
                 movement.setMedicine(med);
                 movement.setBatchNumber(med.getBatchNumber());
                 movement.setMovementType("SALE");
@@ -156,7 +189,6 @@ public class BillingController {
                 movementRepository.save(movement);
             }
 
-            // Deduct total sold quantity from MySQL medicine stock (never negative)
             med.setStock(Math.max(0, med.getStock() - cartItem.getQty()));
             medicineRepository.save(med);
 
@@ -194,6 +226,22 @@ public class BillingController {
         invoice.setNetPayable(netPayable);
 
         Invoice saved = invoiceRepository.save(invoice);
+
+        if ("Udhar".equalsIgnoreCase(saved.getPaymentMode())) {
+            UdharRecord udhar = new UdharRecord();
+            udhar.setPharmacy(pharmacy);
+            udhar.setPartyName(saved.getCustomerName());
+            udhar.setPartyPhone(saved.getCustomerPhone());
+            udhar.setType("LEND");
+            udhar.setTotalAmount(saved.getNetPayable());
+            udhar.setPaidAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+            udhar.setRemainingAmount(saved.getNetPayable());
+            udhar.setStatus("PENDING");
+            udhar.setInvoiceNumber(saved.getInvoiceNumber());
+            udhar.setNotes("POS Udhar Sale (" + saved.getInvoiceNumber() + ")");
+            udharRepository.save(udhar);
+        }
+
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Invoice generated & inventory updated", saved));
     }

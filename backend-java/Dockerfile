@@ -1,0 +1,12 @@
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src ./src
+RUN mvn -q clean package -DskipTests
+
+FROM eclipse-temurin:17-jre
+WORKDIR /app
+RUN mkdir -p /app/uploads/prescriptions
+COPY --from=build /app/target/medipos-backend-1.0.0.jar app.jar
+EXPOSE 8080
+CMD ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

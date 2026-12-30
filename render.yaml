@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: medipos-backend
+    runtime: docker
+    rootDir: backend-java
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_SECRET
+        sync: false
+      - key: PAYMENT_SANDBOX
+        value: "false"
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: OSRM_ENABLED
+        value: "true"
+      - key: PRESCRIPTIONS_DIR
+        value: /var/data/medipos/prescriptions
+    disk:
+      name: medipos-prescriptions
+      mountPath: /var/data/medipos
+      sizeGB: 1

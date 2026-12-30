@@ -3,8 +3,11 @@ package com.medipos.backend.controller;
 import com.medipos.backend.dto.ApiResponse;
 import com.medipos.backend.dto.SupplierRequest;
 import com.medipos.backend.exception.ResourceNotFoundException;
+import com.medipos.backend.model.Pharmacy;
 import com.medipos.backend.model.Supplier;
+import com.medipos.backend.repository.PharmacyRepository;
 import com.medipos.backend.repository.SupplierRepository;
+import com.medipos.backend.security.TenantContext;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,27 +21,50 @@ import java.util.List;
 public class SupplierController {
 
     private final SupplierRepository supplierRepository;
+    private final PharmacyRepository pharmacyRepository;
+    private final TenantContext tenantContext;
 
-    public SupplierController(SupplierRepository supplierRepository) {
+    public SupplierController(
+            SupplierRepository supplierRepository,
+            PharmacyRepository pharmacyRepository,
+            TenantContext tenantContext) {
         this.supplierRepository = supplierRepository;
+        this.pharmacyRepository = pharmacyRepository;
+        this.tenantContext = tenantContext;
     }
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<Supplier>>> getAllSuppliers() {
-        return ResponseEntity.ok(ApiResponse.ok("Suppliers fetched successfully", supplierRepository.findAll()));
+        Long pharmacyId = tenantContext.isSuperAdmin()
+                ? tenantContext.getCurrentPharmacyId()
+                : tenantContext.resolvePharmacyId(null);
+        List<Supplier> list = pharmacyId != null
+                ? supplierRepository.findByPharmacyId(pharmacyId)
+                : supplierRepository.findAll();
+        return ResponseEntity.ok(ApiResponse.ok("Suppliers fetched successfully", list));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<Supplier>> getSupplierById(@PathVariable Long id) {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier not found with id: " + id));
+        if (supplier.getPharmacy() != null) {
+            tenantContext.assertPharmacyAccess(supplier.getPharmacy().getId());
+        }
         return ResponseEntity.ok(ApiResponse.ok("Supplier fetched successfully", supplier));
     }
 
     @PostMapping
     @PreAuthorize("hasAnyRole('SUPER_ADMIN','ADMIN','PURCHASE_MANAGER','INVENTORY_MANAGER')")
     public ResponseEntity<ApiResponse<Supplier>> createSupplier(@Valid @RequestBody SupplierRequest req) {
+        Long pharmacyId = tenantContext.resolvePharmacyId(null);
+        Pharmacy pharmacy = pharmacyId != null
+                ? pharmacyRepository.findById(pharmacyId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Pharmacy not found with id: " + pharmacyId))
+                : pharmacyRepository.findAll().stream().findFirst().orElse(null);
+
         Supplier supplier = new Supplier();
+        supplier.setPharmacy(pharmacy);
         applyRequest(req, supplier);
         supplier.setTotalOrders(0);
         Supplier saved = supplierRepository.save(supplier);
@@ -53,6 +79,9 @@ public class SupplierController {
             @Valid @RequestBody SupplierRequest req) {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier not found with id: " + id));
+        if (supplier.getPharmacy() != null) {
+            tenantContext.assertPharmacyAccess(supplier.getPharmacy().getId());
+        }
         applyRequest(req, supplier);
         Supplier saved = supplierRepository.save(supplier);
         return ResponseEntity.ok(ApiResponse.ok("Supplier updated successfully", saved));
@@ -63,6 +92,9 @@ public class SupplierController {
     public ResponseEntity<ApiResponse<Void>> deleteSupplier(@PathVariable Long id) {
         Supplier supplier = supplierRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier not found with id: " + id));
+        if (supplier.getPharmacy() != null) {
+            tenantContext.assertPharmacyAccess(supplier.getPharmacy().getId());
+        }
         supplierRepository.delete(supplier);
         return ResponseEntity.ok(ApiResponse.ok("Supplier deleted successfully", null));
     }

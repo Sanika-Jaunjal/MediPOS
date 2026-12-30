@@ -11,11 +11,13 @@ import com.medipos.backend.model.PurchaseOrder;
 import com.medipos.backend.model.Supplier;
 import com.medipos.backend.repository.InvoiceRepository;
 import com.medipos.backend.repository.MedicineRepository;
+import com.medipos.backend.repository.PharmacyRepository;
 import com.medipos.backend.repository.PurchaseOrderRepository;
 import com.medipos.backend.repository.SupplierRepository;
 import com.medipos.backend.security.JwtAuthenticationFilter;
 import com.medipos.backend.security.JwtService;
 import com.medipos.backend.security.SecurityConfig;
+import com.medipos.backend.security.TenantContext;
 import com.medipos.backend.service.MedicineService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         PurchaseOrderController.class,
         AnalyticsController.class
 })
-@Import({GlobalExceptionHandler.class, SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class})
+@Import({GlobalExceptionHandler.class, SecurityConfig.class, JwtService.class, JwtAuthenticationFilter.class, TenantContext.class})
 class MediPosMySqlTests {
 
     @Autowired
@@ -72,6 +74,9 @@ class MediPosMySqlTests {
 
     @MockitoBean
     private InvoiceRepository invoiceRepository;
+
+    @MockitoBean
+    private PharmacyRepository pharmacyRepository;
 
     @Test
     void healthEndpointReturnsUpWhenMySqlResponds() throws Exception {
@@ -126,7 +131,7 @@ class MediPosMySqlTests {
     }
 
     @Test
-    @WithMockUser(username = "purchase@medipos.ai", roles = {"PURCHASE_MANAGER"})
+    @WithMockUser(username = "superadmin@medipos.ai", roles = {"SUPER_ADMIN"})
     void supplierAndPurchaseOrderEndpointsWork() throws Exception {
         Supplier sup = new Supplier(
                 "Apollo MedDistributors Pvt Ltd", "Rajesh Sharma", "+91 98450 11223",
@@ -138,6 +143,7 @@ class MediPosMySqlTests {
         when(supplierRepository.save(any())).thenReturn(sup);
         when(supplierRepository.findById(1L)).thenReturn(Optional.of(sup));
         when(supplierRepository.findAll()).thenReturn(List.of(sup));
+        when(pharmacyRepository.findAll()).thenReturn(List.of());
 
         SupplierRequest sReq = new SupplierRequest();
         sReq.setName("Apollo MedDistributors Pvt Ltd");
@@ -176,7 +182,7 @@ class MediPosMySqlTests {
     }
 
     @Test
-    @WithMockUser(username = "owner@medipos.ai", roles = {"ADMIN"})
+    @WithMockUser(username = "superadmin@medipos.ai", roles = {"SUPER_ADMIN"})
     void dashboardAndAiInsightsEndpointsReturnOk() throws Exception {
         MedicineResponse med = new MedicineResponse();
         med.setId(1L);

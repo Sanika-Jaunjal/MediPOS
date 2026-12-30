@@ -8,13 +8,20 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "medicines", indexes = {
     @Index(name = "idx_medicine_name", columnList = "name"),
-    @Index(name = "idx_medicine_barcode", columnList = "barcode")
+    @Index(name = "idx_medicine_barcode", columnList = "barcode"),
+    @Index(name = "idx_medicine_pharmacy", columnList = "pharmacy_id")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_medicine_pharmacy_barcode", columnNames = {"pharmacy_id", "barcode"})
 })
 public class Medicine {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
 
     @Column(nullable = false, length = 150)
     private String name;
@@ -40,7 +47,7 @@ public class Medicine {
     @Column(name = "batch_number", nullable = false, length = 60)
     private String batchNumber;
 
-    @Column(unique = true, length = 50)
+    @Column(length = 50)
     private String barcode;
 
     @Column(name = "hsn_code", length = 20)
@@ -90,6 +97,9 @@ public class Medicine {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }

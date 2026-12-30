@@ -1,15 +1,25 @@
 package com.medipos.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "suppliers")
+@Table(name = "suppliers", indexes = {
+    @Index(name = "idx_supplier_pharmacy", columnList = "pharmacy_id")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_supplier_pharmacy_gstin", columnNames = {"pharmacy_id", "gstin"})
+})
 public class Supplier {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
 
     @Column(nullable = false, length = 150)
     private String name;
@@ -26,7 +36,7 @@ public class Supplier {
     @Column(length = 100)
     private String city;
 
-    @Column(unique = true, length = 20)
+    @Column(length = 20)
     private String gstin;
 
     @Column(name = "drug_license", length = 50)
@@ -68,6 +78,9 @@ public class Supplier {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }

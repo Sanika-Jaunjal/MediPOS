@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard';
 import Inventory from './pages/Inventory';
 import Login from './pages/Login';
 import Medicines from './pages/Medicines';
+import QuickMedOrders from './pages/QuickMedOrders';
 import SalesBilling from './pages/SalesBilling';
 import SmartReceiving from './pages/SmartReceiving';
 import Suppliers from './pages/Suppliers';
@@ -84,6 +85,14 @@ export default function App() {
                   element={
                     <ProtectedRoute routePath="/billing">
                       <SalesBilling />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="quickmed-orders"
+                  element={
+                    <ProtectedRoute routePath="/quickmed-orders">
+                      <QuickMedOrders />
                     </ProtectedRoute>
                   }
                 />

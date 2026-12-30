@@ -1,5 +1,6 @@
 package com.medipos.backend.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -7,14 +8,26 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "invoices")
+@Table(name = "invoices", indexes = {
+    @Index(name = "idx_invoice_pharmacy", columnList = "pharmacy_id")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_invoice_pharmacy_number", columnNames = {"pharmacy_id", "invoice_number"})
+})
 public class Invoice {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "invoice_number", nullable = false, unique = true, length = 40)
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pharmacy_id")
+    private Pharmacy pharmacy;
+
+    @Column(name = "order_source", length = 20)
+    private String orderSource = "POS"; // POS | QUICKMED
+
+    @Column(name = "invoice_number", nullable = false, length = 40)
     private String invoiceNumber;
 
     @Column(name = "invoice_date", nullable = false)
@@ -59,6 +72,12 @@ public class Invoice {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Pharmacy getPharmacy() { return pharmacy; }
+    public void setPharmacy(Pharmacy pharmacy) { this.pharmacy = pharmacy; }
+
+    public String getOrderSource() { return orderSource; }
+    public void setOrderSource(String orderSource) { this.orderSource = orderSource; }
 
     public String getInvoiceNumber() { return invoiceNumber; }
     public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }

@@ -29,6 +29,7 @@ export const PharmacyProvider = ({ children }) => {
   const [invoices, setInvoices] = useState(initial.invoices);
   const [inventoryLogs, setInventoryLogs] = useState(initial.inventoryLogs);
   const [purchaseOrders, setPurchaseOrders] = useState(initial.purchaseOrders);
+  const [udharRecords, setUdharRecords] = useState([]);
   const [dashboardSummary, setDashboardSummary] = useState(null);
   const [aiInsights, setAiInsights] = useState(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -64,12 +65,13 @@ export const PharmacyProvider = ({ children }) => {
         setBackendStatus('connected');
         return true;
       }
-      const [medRes, logRes, invRes, supRes, poRes, dashRes, aiRes] = await Promise.all([
+      const [medRes, logRes, invRes, supRes, poRes, udharRes, dashRes, aiRes] = await Promise.all([
         backendApi.getMedicines(),
         backendApi.getInventoryLogs().catch(() => null),
         backendApi.getInvoices().catch(() => null),
         backendApi.getSuppliers().catch(() => null),
         backendApi.getPurchaseOrders().catch(() => null),
+        backendApi.getUdharRecords().catch(() => null),
         backendApi.getDashboardSummary().catch(() => null),
         backendApi.getAiInsights().catch(() => null),
       ]);
@@ -87,6 +89,9 @@ export const PharmacyProvider = ({ children }) => {
       }
       if (poRes?.success && Array.isArray(poRes.data)) {
         setPurchaseOrders(poRes.data);
+      }
+      if (udharRes?.success && Array.isArray(udharRes.data)) {
+        setUdharRecords(udharRes.data);
       }
       if (dashRes?.success && dashRes.data) {
         setDashboardSummary(dashRes.data);
@@ -399,7 +404,7 @@ export const PharmacyProvider = ({ children }) => {
       if (savedInvoice) {
         setInvoices((prev) => [savedInvoice, ...prev]);
       }
-      // Refresh medicines & logs from MySQL to reflect exact deducted stock
+      // Refresh medicines, logs & udhar records from MySQL
       Promise.all([
         backendApi.getMedicines().then((m) => {
           if (m?.data) setMedicines(m.data);
@@ -407,6 +412,11 @@ export const PharmacyProvider = ({ children }) => {
         backendApi.getInventoryLogs().then((l) => {
           if (l?.data) setInventoryLogs(l.data);
         }),
+        paymentMode === 'Udhar'
+          ? backendApi.getUdharRecords().then((u) => {
+              if (u?.data) setUdharRecords(u.data);
+            })
+          : Promise.resolve(),
       ]).catch(() => {});
       refreshAnalytics();
       return savedInvoice;
@@ -598,6 +608,54 @@ export const PharmacyProvider = ({ children }) => {
     setPurchaseOrders((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)));
   };
 
+  // --- Lend / Borrow (Udhar Ledger in MySQL) ---
+  const addUdharRecord = async (payload) => {
+    if (isRemote) {
+      const res = await backendApi.createUdharRecord(payload);
+      const saved = res?.data;
+      if (saved) {
+        setUdharRecords((prev) => [saved, ...prev]);
+      }
+      return saved;
+    }
+    const localRec = {
+      ...payload,
+      id: `udh-${Date.now()}`,
+      paidAmount: 0,
+      remainingAmount: Number(payload.totalAmount) || 0,
+      status: 'PENDING',
+      createdAt: new Date().toISOString(),
+    };
+    setUdharRecords((prev) => [localRec, ...prev]);
+    return localRec;
+  };
+
+  const payUdharRecord = async (id, amount, notes) => {
+    if (isRemote) {
+      const res = await backendApi.recordUdharPayment(id, { amount, notes });
+      const updated = res?.data;
+      if (updated) {
+        setUdharRecords((prev) => prev.map((r) => (r.id === id ? updated : r)));
+      }
+      return updated;
+    }
+    setUdharRecords((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        const paid = Number(r.paidAmount || 0) + Number(amount);
+        const rem = Math.max(0, Number(r.totalAmount) - paid);
+        return { ...r, paidAmount: paid, remainingAmount: rem, status: rem === 0 ? 'SETTLED' : 'PARTIAL' };
+      })
+    );
+  };
+
+  const deleteUdharRecord = async (id) => {
+    if (isRemote) {
+      await backendApi.deleteUdharRecord(id);
+    }
+    setUdharRecords((prev) => prev.filter((r) => r.id !== id));
+  };
+
   // --- Refresh / Reset Data ---
   const resetAllData = async () => {
     if (isRemote) {
@@ -637,6 +695,7 @@ export const PharmacyProvider = ({ children }) => {
         invoices,
         inventoryLogs,
         purchaseOrders,
+        udharRecords,
         dashboardSummary,
         aiInsights,
         alertsSummary,
@@ -656,6 +715,9 @@ export const PharmacyProvider = ({ children }) => {
         deleteSupplier,
         createPurchaseOrder,
         updatePurchaseOrderStatus,
+        addUdharRecord,
+        payUdharRecord,
+        deleteUdharRecord,
         resetAllData,
       }}
     >

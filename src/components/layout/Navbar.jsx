@@ -10,11 +10,12 @@ const PAGE_TITLES = {
   '/smart-receiving': { title: 'Smart Stock Receiving', subtitle: 'Camera, webcam, barcode & AI OCR strip/invoice scanner' },
   '/inventory': { title: 'Inventory Management', subtitle: 'Batch-wise stock ledger, expiry tracking & adjustments' },
   '/billing': { title: 'Sales & Billing POS', subtitle: 'Fast GST invoicing, cart checkout & receipt printing' },
+  '/quickmed-orders': { title: 'QuickMed Online Orders', subtitle: 'Verify prescriptions, accept orders & sync live inventory' },
   '/suppliers': { title: 'Supplier Management', subtitle: 'Authorized distributors, GSTINs & purchase orders' },
   '/ai-insights': { title: 'AI Alerts & Insights', subtitle: 'Demand forecasting, expiry risk & smart reorder engine' },
 };
 
-export default function Navbar({ onOpenMobileMenu }) {
+export default function Navbar({ onOpenMobileMenu, onOpenMorningAlert }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { alertsSummary, globalSearch, setGlobalSearch, resetAllData } = usePharmacy();
@@ -75,9 +76,9 @@ export default function Navbar({ onOpenMobileMenu }) {
 
         <button
           type="button"
-          onClick={() => navigate('/ai-insights')}
+          onClick={() => (onOpenMorningAlert ? onOpenMorningAlert() : navigate('/ai-insights'))}
           className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 hover:text-[#0b1739] transition-colors"
-          title="AI Alerts & Expiry Notifications"
+          title="Daily Emergency, Expiry & Low Stock Briefing"
         >
           <Bell className="h-4 w-4" />
           {alertsSummary.totalAlerts > 0 && (

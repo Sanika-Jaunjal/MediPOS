@@ -1,5 +1,7 @@
 package com.medipos.backend.security;
 
+import com.medipos.backend.model.Customer;
+import com.medipos.backend.model.DeliveryPartner;
 import com.medipos.backend.model.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -27,11 +29,45 @@ public class JwtService {
     public String generateToken(User user) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(user.getEmail())
                 .claim("userId", user.getId())
                 .claim("fullName", user.getFullName())
                 .claim("role", user.getRole())
+                .claim("userType", "STAFF")
+                .issuedAt(now)
+                .expiration(expiry);
+        if (user.getPharmacy() != null) {
+            builder.claim("pharmacyId", user.getPharmacy().getId());
+            builder.claim("pharmacyCode", user.getPharmacy().getPharmacyCode());
+        }
+        return builder.signWith(signingKey).compact();
+    }
+
+    public String generateCustomerToken(Customer customer) {
+        Date now = new Date();
+        Date expiry = new Date(now.getTime() + expirationMs);
+        return Jwts.builder()
+                .subject(customer.getEmail())
+                .claim("userId", customer.getId())
+                .claim("fullName", customer.getFullName())
+                .claim("role", "CUSTOMER")
+                .claim("userType", "CUSTOMER")
+                .issuedAt(now)
+                .expiration(expiry)
+                .signWith(signingKey)
+                .compact();
+    }
+
+    public String generateDeliveryPartnerToken(DeliveryPartner partner) {
+        Date now = new Date();
+        Date expiry = new Date(now.getTime() + expirationMs);
+        return Jwts.builder()
+                .subject(partner.getEmail())
+                .claim("userId", partner.getId())
+                .claim("fullName", partner.getFullName())
+                .claim("role", "DELIVERY_PARTNER")
+                .claim("userType", "DELIVERY_PARTNER")
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(signingKey)

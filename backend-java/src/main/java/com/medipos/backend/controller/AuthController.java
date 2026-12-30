@@ -13,6 +13,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -60,7 +61,10 @@ public class AuthController {
                 user.getFullName(),
                 user.getEmail(),
                 user.getRole(),
-                token
+                token,
+                user.getPharmacy() != null ? user.getPharmacy().getId() : null,
+                user.getPharmacy() != null ? user.getPharmacy().getPharmacyCode() : null,
+                user.getPharmacy() != null ? user.getPharmacy().getName() : null
         );
         return ResponseEntity.ok(ApiResponse.ok("Login successful", res));
     }
@@ -77,11 +81,14 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(ApiResponse.fail("User not found", null));
         }
-        return ResponseEntity.ok(ApiResponse.ok("Authenticated user", Map.of(
-                "id", user.getId(),
-                "fullName", user.getFullName(),
-                "email", user.getEmail(),
-                "role", user.getRole()
-        )));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", user.getId());
+        data.put("fullName", user.getFullName());
+        data.put("email", user.getEmail());
+        data.put("role", user.getRole());
+        data.put("pharmacyId", user.getPharmacy() != null ? user.getPharmacy().getId() : null);
+        data.put("pharmacyCode", user.getPharmacy() != null ? user.getPharmacy().getPharmacyCode() : null);
+        data.put("pharmacyName", user.getPharmacy() != null ? user.getPharmacy().getName() : null);
+        return ResponseEntity.ok(ApiResponse.ok("Authenticated user", data));
     }
 }

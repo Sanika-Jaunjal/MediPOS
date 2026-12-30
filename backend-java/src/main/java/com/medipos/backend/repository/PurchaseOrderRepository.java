@@ -7,4 +7,7 @@ import java.util.List;
 
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Long> {
     List<PurchaseOrder> findAllByOrderByCreatedAtDesc();
+    List<PurchaseOrder> findByPharmacyIdOrderByCreatedAtDesc(Long pharmacyId);
+    long countByPharmacyId(Long pharmacyId);
+    List<PurchaseOrder> findByPharmacyIdIsNull();
 }
